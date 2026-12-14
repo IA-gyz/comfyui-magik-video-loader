@@ -1,19 +1,18 @@
-import { removeCounter } from './remove_counter.mjs?v=20';
+import { removeCounter } from './remove_counter.mjs?v=21';
 // One native row keeps the large arrows, counter and reset button aligned at any zoom.
 export const COUNTER_HEIGHT = 96;
 export function addFolderCounter(node) {
   const rows=(node.widgets || []).filter(w=>w.name==='folder_position');
-  const existing=rows.find(w=>w._magikNavigationVersion===20);
+  const existing=rows.find(w=>w._magikNavigationVersion===21);
   const insertion=rows.length?node.widgets.indexOf(rows[0]):node.widgets.length;
   for(const row of rows)if(row!==existing)removeCounter(node,row);
   if(existing)return existing;
   const widget = {
-    name: 'folder_position', type: 'magik_folder_position', value: '0/0', _magikNavigationVersion: 20,
+    name: 'folder_position', type: 'magik_folder_position', value: '0/0', _magikNavigationVersion: 21,
     options: { serialize: false, tooltip: 'Previous video · current index / total · 1st: select first video · next video' },
     computeSize: width => [width, COUNTER_HEIGHT],
     computeLayoutSize: () => ({ minHeight: COUNTER_HEIGHT, maxHeight: COUNTER_HEIGHT, minWidth: 320 }),
     draw(ctx, owner, width, y) {
-      this._top = y;
       const arrowWidth = Math.min(112, Math.max(48, (width - 184) / 2));
       const mid = y + COUNTER_HEIGHT / 2;
       const combo = owner.widgets?.find(w => w.name === 'video');
@@ -51,7 +50,7 @@ export function addFolderCounter(node) {
   };
   node.addCustomWidget(widget);
   const registered=node.widgets.find(w=>w.name==='folder_position') || widget;
-  registered._magikNavigationVersion=20;
+  registered._magikNavigationVersion=21;
   const added=node.widgets.indexOf(registered);
   if(rows.length && added>=0){node.widgets.splice(added,1);node.widgets.splice(Math.min(insertion,node.widgets.length),0,registered);}
   return registered;

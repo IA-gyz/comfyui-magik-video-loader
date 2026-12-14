@@ -4,11 +4,8 @@ from pathlib import Path
 from aiohttp import web
 import folder_paths
 from server import PromptServer
+from ._video_helpers import VIDEO_EXTS as _LOAD_VIDEO_UPLOAD_EXTS
 _WIN_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1,10)), *(f"LPT{i}" for i in range(1,10))}
-_LOAD_VIDEO_UPLOAD_EXTS = {
-    "mp4", "mov", "mkv", "webm", "avi", "m4v", "gif",
-    "mpg", "mpeg", "wmv", "flv", "ogv", "ts",
-}
 _LOAD_VIDEO_MAX_BYTES = 1024 * 1024 * 1024  # 1 GB
 # _WIN_RESERVED_NAMES is imported at the top of this file. It used to be defined
 # here as well, so the workflow folder check and this upload check were two
@@ -26,6 +23,7 @@ async def load_video_upload(request):
     # so the file streams straight to disk with an incremental size cap, instead
     # of buffering the whole upload (up to 1 GB) in memory first.
     field = None
+    folder_rel = ""
     while True:
         f = await reader.next()
         if f is None:
@@ -33,6 +31,13 @@ async def load_video_upload(request):
         if f.name == "file":
             field = f
             break
+        if f.name == "folder":
+            # Optional target folder (P9): when the node has a folder restriction,
+            # uploads land inside it instead of always going to input/ root.
+            try:
+                folder_rel = (await f.text()).strip()
+            except Exception:
+                folder_rel = ""
 
     if field is None or not field.filename:
         return web.json_response({"error": "file field is missing."}, status=400)
@@ -56,18 +61,28 @@ async def load_video_upload(request):
     # two concurrent uploads of the same name can't pick the same target and
     # clobber each other. The sanitized stem has no separators, so the target
     # stays directly under input/ (realpath-checked anyway).
+    #
+    # P9: when a folder is supplied AND it resolves inside input/, upload there.
+    # Anything outside input/ falls back to the root (the frontend only sends a
+    # folder it already knows is safe, but we re-check with realpath).
     input_dir = os.path.realpath(folder_paths.get_input_directory())
     try:
         os.makedirs(input_dir, exist_ok=True)
     except OSError:
         pass
+    target_dir = input_dir
+    if folder_rel:
+        candidate_dir = os.path.realpath(os.path.join(input_dir, folder_rel))
+        # Must be inside input/ (or equal to it) and must already exist.
+        if (candidate_dir == input_dir or candidate_dir.startswith(input_dir + os.sep)) and os.path.isdir(candidate_dir):
+            target_dir = candidate_dir
     candidate = f"{stem}.{ext}"
     n = 1
     fd = None
     target = None
     while True:
-        target = os.path.realpath(os.path.join(input_dir, candidate))
-        if not (target == input_dir or target.startswith(input_dir + os.sep)):
+        target = os.path.realpath(os.path.join(target_dir, candidate))
+        if not (target == target_dir or target.startswith(target_dir + os.sep)):
             return web.json_response({"error": "path traversal blocked."}, status=400)
         try:
             fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
@@ -116,10 +131,16 @@ async def load_video_upload(request):
         _rm_target()
         return web.json_response({"error": "the uploaded file was empty."}, status=400)
 
+    # Report the path relative to input/ so the frontend can select it correctly
+    # whether it landed in the root or a subfolder.
+    try:
+        rel = os.path.relpath(target, input_dir).replace("\\", "/")
+    except ValueError:
+        rel = candidate
     return web.json_response({
-        "name": candidate,    # plain filename in input/ root, like native uploads
+        "name": rel,
         "subfolder": "",
-        "filename": candidate,
+        "filename": os.path.basename(rel),
         "type": "input",
     })
 
@@ -161,7 +182,6 @@ async def folder_video_preview(request):
 @PromptServer.instance.routes.get("/magik_video_loader/api/folders")
 async def browse_video_folders(request):
     import asyncio
-    from ._video_helpers import VIDEO_EXTS
 
     def scan():
         raw = request.query.get("path", "").strip()

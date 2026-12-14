@@ -50,7 +50,8 @@ export function installVideoControls(node, refresh, changed) {
         const s=data.source,b=data.batch;
         setDuration(s.duration);
         source.textContent=`Source (next): ${s.width}×${s.height} · ${s.fps.toFixed(3)} FPS · ${s.duration.toFixed(2)} s`;
-        memory.textContent=b.tensor_bytes == null ? "Batch RAM: unknown (source length unavailable)" : `Batch ≈ ${(b.tensor_bytes/1073741824).toFixed(2)} GiB · ${b.frame_count} frames · ${b.width}×${b.height}`;
+        const vfr = s.vfr ? ' (VFR estimate)' : '';
+        memory.textContent=b.tensor_bytes == null ? "Batch RAM: unknown (source length unavailable)" : `Batch ≈ ${(b.tensor_bytes/1073741824).toFixed(2)} GiB · ${b.frame_count}${vfr} frames · ${b.width}×${b.height}`;
         memory.title='Estimate for the float32 RGB output tensor only. Decode buffers, audio and downstream nodes use additional memory. Frame counts can be approximate.';
       }catch(e){if(ticket===request && !disposed && e.name!=='AbortError'){source.textContent='Source info unavailable';source.title=e.message;memory.textContent='';}}
     },250);
@@ -69,13 +70,13 @@ export function installVideoControls(node, refresh, changed) {
     combo.value=files[index < 0 ? (direction < 0 ? files.length - 1 : 0) : (index+direction+files.length)%files.length];
     combo.callback?.(combo.value);notice.textContent='';selection();info();changed();node.graph?.setDirtyCanvas(true,true);
   };
-  node._magikFirstSelection=()=>{
+  node._magikFirstSelection=node._magikFirstSelection || (()=>{
     const combo=get('video'),files=combo?.options?.values || [];
     if(!files.length)return;
     combo.value=files[0];
     combo.callback?.(combo.value);notice.textContent='';notice.title='';
     selection();info();changed();node.graph?.setDirtyCanvas(true,true);
-  };
+  });
   node._magikSetLoaded=payload=>{
     lastLoaded=payload.current;selection();
     const skipped=payload.skipped || [];

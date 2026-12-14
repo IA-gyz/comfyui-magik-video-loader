@@ -44,7 +44,7 @@ export function togglePinnedFolder(path, storage) {
   return [...pinnedFallback];
 }
 
-export function installFolderBrowser(node) {
+export function installFolderBrowser(node, notifyChanged) {
   const folder = node.widgets?.find(w => w.name === 'folder');
   if (!folder) return () => {};
   folder.hidden = true;
@@ -70,6 +70,10 @@ export function installFolderBrowser(node) {
     folder.callback?.(path);
     sync();
     node.graph?.setDirtyCanvas(true, true);
+    // B1/P3: the folder value is serialized state committed from a DOM click,
+    // so record it with ComfyUI's change tracker or the workflow never looks
+    // modified and the pick is silently lost on reload.
+    notifyChanged?.();
   };
   const open = () => {
     dialog?.close(); dialog?.remove();

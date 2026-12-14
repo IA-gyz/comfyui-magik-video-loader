@@ -45,6 +45,9 @@ def _probe_source(path, mtime_ns, size_bytes):
         fps = _rate(stream.get("avg_frame_rate")) or _rate(stream.get("r_frame_rate"))
         duration = _rate(stream.get("duration")) or _rate(data.get("format", {}).get("duration"))
         frames = int(_rate(stream.get("nb_frames"))) or int(round(duration * fps))
+        # VFR detection: when the container's frame count is missing but a
+        # duration and fps are known, the estimate is approximate.
+        vfr = not stream.get("nb_frames")
     else:
         try:
             import av
@@ -63,8 +66,9 @@ def _probe_source(path, mtime_ns, size_bytes):
             fps = _rate(stream.average_rate or stream.guessed_rate)
             duration = float(stream.duration * stream.time_base) if stream.duration and stream.time_base else float(container.duration or 0) / 1_000_000
             frames = int(stream.frames or round(duration * fps))
+            vfr = not stream.frames
     return {"width": width, "height": height, "fps": fps,
-            "duration": max(0, duration), "frame_count": frames}
+            "duration": max(0, duration), "frame_count": frames, "vfr": vfr}
 
 
 def estimate_batch(meta, *, max_frames=0, skip_first_frames=0, force_fps=0,

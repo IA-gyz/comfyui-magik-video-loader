@@ -1,10 +1,12 @@
-import { addFolderCounter } from './counter.mjs?v=large-navigation-20';
+import { addFolderCounter } from './counter.mjs?v=large-navigation-21';
 
 // This entry is deliberately independent of the main loader module's browser cache.
 export function ensureLargeNavigation(node) {
   if (node.comfyClass !== 'MagikVideoLoader' && node.type !== 'MagikVideoLoader') return;
   // The factory reuses the current row and removes every older duplicate.
   addFolderCounter(node);
+  // P6: _magikFirstSelection is installed by controls.mjs when it loads. This
+  // fallback only fires when controls.mjs has not run yet (e.g. a cached module).
   if (!node._magikFirstSelection) {
     node._magikFirstSelection = () => {
       const combo = node.widgets?.find(w => w.name === 'video');

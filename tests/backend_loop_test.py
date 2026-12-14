@@ -26,7 +26,8 @@ with tempfile.TemporaryDirectory() as tmp:
     loaded = []
     def decoder(self, video, *args):
         loaded.append(video)
-        return {'ui': {}, 'result': ('frames', None, 1, 24., 8, 8, 1/24)}
+        # 8 outputs: the new video_path (STRING) is appended last.
+        return {'ui': {}, 'result': ('frames', None, 1, 24., 8, 8, 1/24, '/fake/path/'+video)}
     m.MagikVideoLoader._load_one = decoder
     def run(**kwargs):
         args = dict(video='a.mp4', folder=str(clips), loop_through_folder=True,

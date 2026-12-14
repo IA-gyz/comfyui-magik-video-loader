@@ -9,6 +9,7 @@ audio) so the node file stays thin.
 
 import os
 import re
+import time
 import uuid
 
 from ._loop_state import cursor_lock, read_state, write_state, choose_video
@@ -18,10 +19,21 @@ import folder_paths
 from ._video_helpers import VIDEO_EXTS, decode, extract_audio, trim_audio
 
 
+# Short-lived cache for the input/ listing. INPUT_TYPES() walks the whole tree on
+# every graph refresh; a 2 s TTL absorbs bursts (folder dropdowns, repeated
+# validation) without ever showing a stale list for longer than that.
+_LIST_CACHE_TTL = 2.0
+_list_cache = {}  # include_subfolders -> (expires_at, files)
+
+
 def _list_input_videos(include_subfolders=True):
     """Video files in ComfyUI's input/ folder (walked recursively so uploads in
     input/magik_video_loader/ and any user subfolders appear). Paths are relative to
     input/ with forward slashes, matching folder_paths.get_annotated_filepath."""
+    now = time.monotonic()
+    cached = _list_cache.get(include_subfolders)
+    if cached and cached[0] > now:
+        return cached[1]
     input_dir = folder_paths.get_input_directory()
     files = []
     if os.path.isdir(input_dir):
@@ -40,7 +52,9 @@ def _list_input_videos(include_subfolders=True):
                     continue
                 rel = fname if rel_root == "." else os.path.join(rel_root, fname)
                 files.append(rel.replace("\\", "/"))
-    return sorted(files)
+    files.sort()
+    _list_cache[include_subfolders] = (now + _LIST_CACHE_TTL, files)
+    return files
 
 
 def resolve_folder(folder):
@@ -125,7 +139,8 @@ class MagikVideoLoader:
         "source without leaving ComfyUI. The size of the chosen video is shown "
         "on the top left of the node, beside the outputs.\n\n"
         "Outputs: video_frames (the video as an image batch), audio, "
-        "frame_count, fps, width, height, and duration - so you usually do not "
+        "frame_count, fps, width, height, duration, and video_path (the "
+        "absolute path of the selected source file) - so you usually do not "
         "need a separate video-info node. Pairs with Save Mp4 Magik: wire "
         "video_frames and audio straight across.\n\n"
         "Loading controls: Max frames sets how many frames to load from the "
@@ -168,8 +183,8 @@ class MagikVideoLoader:
         }
 
     CATEGORY = "Magik/Video"
-    RETURN_TYPES = ("IMAGE", "AUDIO", "INT", "FLOAT", "INT", "INT", "FLOAT")
-    RETURN_NAMES = ("video_frames", "audio", "frame_count", "fps", "width", "height", "duration")
+    RETURN_TYPES = ("IMAGE", "AUDIO", "INT", "FLOAT", "INT", "INT", "FLOAT", "STRING")
+    RETURN_NAMES = ("video_frames", "audio", "frame_count", "fps", "width", "height", "duration", "video_path")
     OUTPUT_TOOLTIPS = (
         "The video as a batch of image frames, after any trim and resize.",
         "The video's soundtrack (no audio is passed on if the file has none). Wire into Save Mp4 to keep the sound.",
@@ -178,6 +193,7 @@ class MagikVideoLoader:
         "Frame width in pixels, after any resize.",
         "Frame height in pixels, after any resize.",
         "Length of the loaded clip in seconds.",
+        "Absolute path of the selected source file on disk, unprocessed. Handy for nodes that read the original video (e.g. Save Mp4 Magik).",
     )
     FUNCTION = "load"
 
@@ -286,7 +302,7 @@ class MagikVideoLoader:
         return {"ui": {"magik_video_loader": [{"folder": folder, "video": video,
                     "include_subfolders": bool(include_subfolders), "loop": bool(loop_through_folder)}]}, "result": (
             result["frames"], audio, result["frame_count"], result["fps"],
-            result["width"], result["height"], result["duration"],
+            result["width"], result["height"], result["duration"], path,
         )}
 
     @classmethod

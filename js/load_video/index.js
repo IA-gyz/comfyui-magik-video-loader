@@ -1,6 +1,6 @@
 import { repairSettings, captureSettings, installModeSerialization, restoreLegacySettings } from "./settings.mjs";
-import { addFolderCounter } from "./counter.mjs?v=large-navigation-20";
-import { installVideoControls } from "./controls.mjs?v=duration-21";
+import { addFolderCounter } from "./counter.mjs?v=large-navigation-21";
+import { installVideoControls } from "./controls.mjs?v=duration-22";
 import { installFolderBrowser } from "./folder_browser.mjs";
 import { api } from "../../../scripts/api.js";
 import { installFolderLoop } from "./loop.mjs";
@@ -226,19 +226,21 @@ function restorePreview(node, tries = 0) {
   requestAnimationFrame(() => restorePreview(node, tries + 1));
 }
 
-// The extensions the upload route and the dropdown accept (VIDEO_EXTS in
-// nodes/_video_helpers.py), to tell a dropped video from any other file.
+// The extensions the upload route and the dropdown accept. MUST stay in sync
+// with VIDEO_EXTS in _video_helpers.py (the single source of truth); the test
+// tests/ext_sync_test.mjs asserts this regex matches that set.
 const VIDEO_FILE_RE = /\.(mp4|mov|mkv|webm|avi|m4v|gif|mpg|mpeg|wmv|flv|ogv|ts)$/i;
 
 // Upload one video FILE to input/ and select it on this node. Shared by the
 // upload button and a file dropped on the node.
 async function uploadVideoFile(node, file) {
-  if (String(node.widgets?.find(x => x.name === "folder")?.value || "").trim()) {
-    showToast("Clear folder to upload a video; uploads go to ComfyUI input/.");
-    return;
-  }
+  const folder = String(node.widgets?.find(x => x.name === "folder")?.value || "").trim();
   const fd = new FormData();
   fd.append("file", file, file.name);
+  // P9: when a folder is set, send it along so the server can place the upload
+  // inside it (when it is inside input/). The server re-checks containment with
+  // realpath and falls back to input/ root for anything outside.
+  if (folder) fd.append("folder", folder);
   try {
     const res = await fetch(pixApiUrl("/magik_video_loader/api/load_video/upload"), {
       method: "POST",
@@ -605,7 +607,7 @@ app.registerExtension({
           return result;
         };
       }
-      const disposeFolderBrowser = installFolderBrowser(node);
+      const disposeFolderBrowser = installFolderBrowser(node, notifyGraphChanged);
       const disposeLoop = installFolderLoop(api, node, refreshFolder, notifyGraphChanged);
       const disposeControls = installVideoControls(node, refreshFolder, notifyGraphChanged);
       this._magikRefreshFolder = refreshFolder;

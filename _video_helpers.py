@@ -12,6 +12,7 @@ runs and no backend is available.
 """
 
 import io
+import threading
 import time
 from itertools import islice
 import math
@@ -64,6 +65,10 @@ VIDEO_EXTS = {
     "mp4", "mov", "mkv", "webm", "avi", "m4v", "gif",
     "mpg", "mpeg", "wmv", "flv", "ogv", "ts",
 }
+
+# Canonical log prefix for every message this pack prints, so the server log is
+# greppable and consistent across modules.
+LOG_PREFIX = "[Magik Video Loader]"
 
 
 def video_backend_available() -> bool:
@@ -387,22 +392,40 @@ def trim_audio(audio, start_s, duration_s):
 
 
 def _run_audio_process(cmd, timeout=180):
-    """Keep ComfyUI Stop responsive while FFmpeg extracts the soundtrack."""
+    """Keep ComfyUI Stop responsive while FFmpeg extracts the soundtrack.
+
+    The old busy-poll called communicate(timeout=0.2) in a loop (~900 wakeups
+    over 180 s). Now a worker thread blocks on communicate() once and signals an
+    Event when it returns; the main thread waits on that Event in short slices so
+    _interrupt_check() still fires promptly, and MemoryError / interrupts raised
+    inside the worker propagate unchanged."""
     process = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                stderr=subprocess.PIPE)
+    done = threading.Event()
+    result = {}
+
+    def _worker():
+        try:
+            _, stderr = process.communicate()
+            result["returncode"] = process.returncode
+            result["stderr"] = stderr
+        except BaseException as exc:  # propagate to the waiter below
+            result["error"] = exc
+        finally:
+            done.set()
+
+    worker = threading.Thread(target=_worker, daemon=True)
+    worker.start()
     started = time.monotonic()
     try:
-        while True:
+        while not done.wait(0.2):
             _interrupt_check()
             if time.monotonic() - started >= timeout:
                 raise subprocess.TimeoutExpired(cmd, timeout)
-            try:
-                _, stderr = process.communicate(timeout=0.2)
-                _interrupt_check()
-                return subprocess.CompletedProcess(cmd, process.returncode, stderr=stderr)
-            except subprocess.TimeoutExpired:
-                if time.monotonic() - started >= timeout:
-                    raise
+        _interrupt_check()
+        if "error" in result:
+            raise result["error"]
+        return subprocess.CompletedProcess(cmd, result.get("returncode"), stderr=result.get("stderr"))
     finally:
         if process.poll() is None:
             process.terminate()
