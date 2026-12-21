@@ -195,7 +195,7 @@ async def browse_video_folders(request):
                 try:
                     if entry.is_dir():
                         folders.append(entry.name)
-                    elif entry.is_file() and entry.name.rsplit(".", 1)[-1].lower() in VIDEO_EXTS:
+                    elif entry.is_file() and entry.name.rsplit(".", 1)[-1].lower() in _LOAD_VIDEO_UPLOAD_EXTS:
                         videos.append(entry.name)
                 except OSError:
                     continue
